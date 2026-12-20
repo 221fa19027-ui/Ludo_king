@@ -8,6 +8,7 @@ import path from 'node:path';
 import {Server} from 'socket.io';
 import {Player,Room,History,Chat} from './models.js';
 import {newGame,roll,move,timeout,forfeit} from './game/engine.js';
+import {chooseMove} from './ai/ann-player.js';
 const uri=process.env.MONGODB_URI;
 if(!uri)throw Error('Set MONGODB_URI in server/.env');
 await mongoose.connect(uri);
@@ -49,6 +50,8 @@ const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function code(){return Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('');}
 function publicRoom(r){return {code:r.code,hostId:r.hostId,players:r.players,status:r.status,game:r.game,rematch:r.rematch};}
 function broadcast(r){io.to(r.code).emit('room:update',publicRoom(r));}
+function captureCount(r){return r.game?.captureCount||0;}
+function notifyCapture(r,previous){if(captureCount(r)>previous)io.to(r.code).emit('game:capture');}
 async function save(r){r.markModified('players');r.markModified('game');await r.save();broadcast(r);}
 async function finish(r){
  const g=r.game;r.status='finished';
@@ -56,11 +59,11 @@ async function finish(r){
  const byProgress=[...g.players].sort((a,b)=>b.tokens.reduce((s,v)=>s+Math.max(0,v),0)-a.tokens.reduce((s,v)=>s+Math.max(0,v),0)).map(p=>p.id);
  const ranking=[...new Set([...(g.rankings||[]),...(g.winnerId?[g.winnerId]:[]),...byProgress])];
  g.rankings=ranking;
- await History.updateOne({gameId:g.id},{$setOnInsert:{gameId:g.id,roomCode:r.code,players,winnerId:g.winnerId,rankings:ranking,startedAt:g.startedAt,completedAt:g.completedAt,duration:Math.round((Date.now()-Date.parse(g.startedAt))/1000),status:g.winnerId?'completed':'abandoned'}},{upsert:true});
+ await History.updateOne({gameId:g.id},{$setOnInsert:{gameId:g.id,roomCode:r.code,players,winnerId:g.winnerId,rankings:ranking,startedAt:g.startedAt,completedAt:g.completedAt,duration:Math.round((Date.now()-Date.parse(g.startedAt))/1000),status:g.winnerId?(g.practice?'practice':'completed'):'abandoned'}},{upsert:true});
  r.rematch=[];r.expiresAt=new Date(Date.now()+86400000);
 }
 async function findRoom(c){if(typeof c!=='string'||!/^[A-Z0-9]{6}$/.test(c))throw Error('Enter a valid six-character code.');const r=await Room.findOne({code:c});if(!r||r.expiresAt<Date.now())throw Error('Room not found or expired.');return r;}
-function start(r){r.game=newGame(r.players);r.status='playing';r.rematch=[];r.expiresAt=new Date(Date.now()+7*86400000);}
+function start(r){r.game={...newGame(r.players),practice:r.players.some(p=>p.bot)};r.status='playing';r.rematch=[];r.expiresAt=new Date(Date.now()+7*86400000);}
 io.on('connection',socket=>{
  socket.emit('club:presence',{count:new Set(guests.values()).size});
  let player=null,roomCode=null,lastChat=0;
@@ -73,6 +76,14 @@ io.on('connection',socket=>{
  let c;do{c=code();}while(await Room.exists({code:c}));
  const r=await Room.create({code:c,hostId:player.id,players:[{...player,connected:true}],status:'waiting',rematch:[],expiresAt:new Date(Date.now()+86400000)});
  await attach(r);broadcast(r);return publicRoom(r);
+ });
+ on('room:practice',async d=>{
+  requirePlayer();if(roomCode)throw Error('Leave your current room first.');
+  if(![1,2,3].includes(d.opponents))throw Error('Choose one to three AI opponents.');
+  let c;do{c=code();}while(await Room.exists({code:c}));
+  const bots=Array.from({length:d.opponents},(_,i)=>({id:'bot:'+randomUUID(),username:'ANN Bot '+(i+1),avatar:'owl',bot:true,connected:true}));
+  const r=await Room.create({code:c,hostId:player.id,players:[{...player,connected:true},...bots],status:'waiting',rematch:[],expiresAt:new Date(Date.now()+86400000)});
+  start(r);await attach(r);await save(r);return publicRoom(r);
  });
  on('room:inspect',async d=>{const r=await findRoom(d.code);return {code:r.code,status:r.status,players:r.players.map(p=>({username:p.username,avatar:p.avatar})),available:4-r.players.length};});
  on('room:join',async d=>{requirePlayer();const r=await findRoom(d.code);if(roomCode&&roomCode!==r.code)throw Error('Leave your current room first.');
@@ -87,7 +98,8 @@ io.on('connection',socket=>{
  on('room:leave',async()=>{const r=await current();
  if(r.status==='playing'){
   const seat=r.players.find(p=>p.id===player.id);seat.left=true;seat.connected=false;delete seat.disconnectedAt;
-  forfeit(r.game,player.id);
+  if(r.game.practice){r.game.status='finished';r.game.dice=null;r.game.winnerId=null;r.game.completedAt=new Date().toISOString();r.game.revision++;}
+  else forfeit(r.game,player.id);
   if(r.hostId===player.id)r.hostId=r.players.find(p=>!p.left)?.id||null;
   if(r.game.status==='finished')await finish(r);
   for(const [id,s] of sockets){if(s.id===player.id&&s.code===r.code){io.sockets.sockets.get(id)?.leave(r.code);sockets.delete(id);}}
@@ -98,12 +110,12 @@ io.on('connection',socket=>{
  socket.leave(r.code);sockets.delete(socket.id);roomCode=null;return true;
  });
  on('game:start',async()=>{const r=await current();if(r.hostId!==player.id||r.status!=='waiting'||r.players.length<2||r.players.some(p=>!p.connected))throw Error('The host can start when 2–4 players are connected.');start(r);await save(r);return publicRoom(r);});
- on('game:rollDice',async()=>{const r=await current();if(r.status!=='playing')throw Error('Game is not active.');const value=roll(r.game,player.id);if(r.game.status==='finished')await finish(r);await save(r);io.to(r.code).emit('game:diceResult',{value});return value;});
- on('game:moveToken',async d=>{const r=await current();if(r.status!=='playing')throw Error('Game is not active.');move(r.game,player.id,d.token);if(r.game.status==='finished')await finish(r);await save(r);return publicRoom(r);});
+ on('game:rollDice',async()=>{const r=await current();if(r.status!=='playing')throw Error('Game is not active.');const previous=captureCount(r),value=roll(r.game,player.id);if(r.game.status==='finished')await finish(r);await save(r);io.to(r.code).emit('game:diceResult',{value});notifyCapture(r,previous);return value;});
+ on('game:moveToken',async d=>{const r=await current();if(r.status!=='playing')throw Error('Game is not active.');const previous=captureCount(r);move(r.game,player.id,d.token);if(r.game.status==='finished')await finish(r);await save(r);notifyCapture(r,previous);return publicRoom(r);});
  on('game:rematch',async d=>{const r=await current();if(r.status!=='finished')throw Error('Finish the match first.');
  if(d.accept){if(!r.rematch.includes(player.id))r.rematch.push(player.id);}else r.rematch=r.rematch.filter(x=>x!==player.id);
  const eligible=r.players.filter(p=>!p.left);
- if(eligible.length>=2&&eligible.every(p=>p.connected&&r.rematch.includes(p.id))){r.players=eligible;start(r);}
+ if(eligible.length>=2&&eligible.every(p=>p.connected&&(p.bot||r.rematch.includes(p.id)))){r.players=eligible;start(r);}
  await save(r);return publicRoom(r);
  });
  on('chat:message',async d=>{const r=await current();const msg=typeof d.message==='string'?d.message.trim():'';
@@ -117,9 +129,15 @@ io.on('connection',socket=>{
 setInterval(()=>serial(async()=>{
  const rooms=await Room.find({status:'playing'});
  for(const r of rooms){
-  let changed=false;
-  const absent=r.players.filter(p=>{const live=[...sockets.values()].some(s=>s.id===p.id&&s.code===r.code);return !live&&((!p.connected&&p.disconnectedAt&&Date.now()-p.disconnectedAt>120000)||Date.now()-bootTime>120000&&p.connected);});
-  if(absent.length){
+  let changed=false,diceValue=null;
+  const previous=captureCount(r);
+  const current=r.game?.players[r.game.turn];
+  const absent=r.players.filter(p=>{if(p.bot)return false;const live=[...sockets.values()].some(s=>s.id===p.id&&s.code===r.code);return !live&&((!p.connected&&p.disconnectedAt&&Date.now()-p.disconnectedAt>120000)||Date.now()-bootTime>120000&&p.connected);});
+  if(absent.length&&r.game.practice){
+   for(const p of absent){p.left=true;p.connected=false;delete p.disconnectedAt;}
+   r.game.status='finished';r.game.winnerId=null;r.game.dice=null;r.game.completedAt=new Date().toISOString();
+   await finish(r);changed=true;
+  }else if(absent.length){
    const absentIds=new Set(absent.map(p=>p.id));
    const active=r.game.players.filter(p=>!p.forfeited&&!p.tokens.every(v=>v===56));
    const allAbsent=active.length>0&&active.every(p=>absentIds.has(p.id));
@@ -133,8 +151,13 @@ setInterval(()=>serial(async()=>{
    if(absent.some(p=>p.id===r.hostId))r.hostId=r.players.find(p=>!p.left)?.id||null;
    if(r.game.status==='finished')await finish(r);changed=true;
   }
-  else if(timeout(r.game))changed=true;
-  if(changed)await save(r);
+  else if(r.game?.practice&&r.players.some(p=>p.id===current?.id&&p.bot)){
+   if(r.game.dice===null)diceValue=roll(r.game,current.id);
+   else{const token=chooseMove(r.game);if(token!==null)move(r.game,current.id,token);}
+   if(r.game.status==='finished')await finish(r);
+   changed=true;
+  }else if(timeout(r.game))changed=true;
+  if(changed){await save(r);if(diceValue!==null)io.to(r.code).emit('game:diceResult',{value:diceValue});notifyCapture(r,previous);}
  }
 }).catch(()=>{}),1000).unref();
 const clientDir=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../client/dist');

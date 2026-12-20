@@ -1,7 +1,8 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {BrowserRouter,Routes,Route,NavLink,useNavigate,useParams,useSearchParams} from 'react-router-dom';
 import {io} from 'socket.io-client';
-import {LayoutGrid,Trophy,History,BookOpen,UserRound,Users,Plus,ArrowRight,Copy,Link2,LogOut,Gamepad2,ChartNoAxesColumn,Target,Crown,Wifi,Menu,X,Send,Smile,Play,RotateCcw,DoorOpen,Check,ChevronRight,Hash,LoaderCircle} from 'lucide-react';
+import {LayoutGrid,Trophy,History,BookOpen,UserRound,Users,Plus,ArrowRight,Copy,Link2,LogOut,Gamepad2,ChartNoAxesColumn,Target,Crown,Wifi,Menu,X,Send,Smile,Play,RotateCcw,DoorOpen,Check,ChevronRight,Hash,LoaderCircle,Bot,Volume2,VolumeX} from 'lucide-react';
+import {unlockSounds,playGameSound} from './gameSounds';
 import {BrandMark} from './Board';
 import {HeroModel,GameBoardView} from './SketchfabBoard';
 import './styles.css';
@@ -16,6 +17,19 @@ function emit(event,data={}){return new Promise((resolve,reject)=>{if(!socket.co
 function Avatar({name='fox',size=44}){return <span className="avatar" style={{width:size,height:size,background:avatarColors[avatars.indexOf(name)]||avatarColors[0],fontSize:size*.56}} aria-label={name+' avatar'}>{avatarEmoji[name]||avatarEmoji.fox}</span>}
 const nav=[['/','Play lobby',LayoutGrid],['/leaderboard','Leaderboard',Trophy],['/history','Game history',History],['/rules','How to play',BookOpen],['/profile','My profile',UserRound]];
 function Shell(){
+ const [soundEnabled,setSoundEnabled]=useState(()=>read('ludo-sound')!==false);
+ const soundRef=useRef(soundEnabled);
+ soundRef.current=soundEnabled;
+ useEffect(()=>{
+  window.addEventListener('pointerdown',unlockSounds);
+  window.addEventListener('keydown',unlockSounds);
+  return()=>{window.removeEventListener('pointerdown',unlockSounds);window.removeEventListener('keydown',unlockSounds)};
+ },[]);
+ function toggleSound(){
+  const enabled=!soundRef.current;
+  soundRef.current=enabled;setSoundEnabled(enabled);store('ludo-sound',enabled);
+  if(enabled){unlockSounds();setTimeout(()=>playGameSound('dice'),100);}
+ }
  const [guest,setGuest]=useState(()=>read('ludo-guest')),[room,setRoom]=useState(null),[messages,setMessages]=useState([]),[online,setOnline]=useState(false),[modal,setModal]=useState(null),[toast,setToast]=useState(''),[menu,setMenu]=useState(false),[stats,setStats]=useState(null),[busy,setBusy]=useState(false),[playerCount,setPlayerCount]=useState(0),[lastDice,setLastDice]=useState(null);
  const navigate=useNavigate(),pending=useRef(null),guestRef=useRef(guest),toastTimer=useRef(null);
  guestRef.current=guest;
@@ -28,11 +42,12 @@ function Shell(){
   const update=r=>{setRoom(r);if(r.status==='finished')refresh()};
   const chat=m=>setMessages(old=>[...old,m].slice(-100));
   const disconnect=()=>setOnline(false);
-  const dice=({value})=>setLastDice(value);socket.on('game:diceResult',dice);
+  const dice=({value})=>{setLastDice(value);if(soundRef.current)playGameSound('dice')};socket.on('game:diceResult',dice);
+  const capture=()=>{if(soundRef.current)playGameSound('capture')};socket.on('game:capture',capture);
   const presence=({count})=>setPlayerCount(count);socket.on('club:presence',presence);
   socket.on('connect',connect);socket.on('disconnect',disconnect);socket.on('room:update',update);socket.on('chat:message',chat);
   if(socket.connected)connect();
-  return()=>{socket.off('game:diceResult',dice);socket.off('club:presence',presence);socket.off('connect',connect);socket.off('disconnect',disconnect);socket.off('room:update',update);socket.off('chat:message',chat)};
+  return()=>{socket.off('game:diceResult',dice);socket.off('game:capture',capture);socket.off('club:presence',presence);socket.off('connect',connect);socket.off('disconnect',disconnect);socket.off('room:update',update);socket.off('chat:message',chat)};
  },[notify,refresh]);
  async function act(event,data={}){try{return await emit(event,data)}catch(e){fail(e);throw e}}
  function needGuest(fn){if(guestRef.current){fn().catch(fail)}else{pending.current=fn;setModal('guest')}}
@@ -43,9 +58,12 @@ function Shell(){
  async function login(name,avatar){
   setBusy(true);try{let g=await api('/guest/login',{method:'POST',body:JSON.stringify({username:name,avatar})});await emit('guest:attach',{id:g.id});guestRef.current=g;setGuest(g);store('ludo-guest',g);setModal(null);let fn=pending.current;pending.current=null;if(fn)await fn();}catch(e){fail(e)}finally{setBusy(false)}
  }
+ async function enterPractice(opponents){
+  const r=await act('room:practice',{opponents});setRoom(r);setMessages([]);store('ludo-room',r.code);navigate('/room/'+r.code);
+ }
  async function leave(){await act('room:leave');setRoom(null);setMessages([]);store('ludo-room',null);navigate('/');}
  async function copy(value){try{await navigator.clipboard.writeText(value);notify('Copied to clipboard.')}catch{notify('Clipboard unavailable. Copy the room code manually.')}}
- const ctx={lastDice,playerCount,guest,setGuest,room,setRoom,messages,online,stats,notify,act,needGuest,enterRoom,leave,copy,refresh,navigate,openGuest:()=>{pending.current=null;setModal('guest')}};
+ const ctx={lastDice,playerCount,guest,setGuest,room,setRoom,messages,online,stats,notify,act,needGuest,enterRoom,enterPractice,leave,copy,refresh,navigate,openGuest:()=>{pending.current=null;setModal('guest')}};
  return <div className="app">
  <aside className={'sidebar '+(menu?'shown':'')}>
  <NavLink to="/" className="brand" onClick={()=>setMenu(false)}><BrandMark/><span>Ludo<span className="brand-light">Club</span></span></NavLink>
@@ -54,9 +72,9 @@ function Shell(){
  <div className="side-bottom"><div className="side-rule"/><button className="side-profile" onClick={()=>{setMenu(false);guest?navigate('/profile'):setModal('guest')}}><Avatar name={guest?.avatar} size={42}/><span><strong>{guest?.username||'Guest player'}</strong><small>{guest?'Guest account':'Set up your player'}</small></span><ChevronRight size={17}/></button></div>
  </aside>
  {menu&&<button className="scrim" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
- <main><header className="topbar"><div className="top-title"><button className="menu-btn" onClick={()=>setMenu(!menu)} aria-label="Open navigation"><Menu size={22}/></button><span>Club lounge</span><ChevronRight size={16}/><b>Play space</b></div><div className="top-actions"><span className={'connection '+(online?'':'offline')}><i/>{online?'Connected':'Connecting'}</span><button className="top-avatar" onClick={()=>guest?navigate('/profile'):setModal('guest')} aria-label="Open player profile"><Avatar name={guest?.avatar} size={36}/></button></div></header>
+ <main><header className="topbar"><div className="top-title"><button className="menu-btn" onClick={()=>setMenu(!menu)} aria-label="Open navigation"><Menu size={22}/></button><span>Club lounge</span><ChevronRight size={16}/><b>Play space</b></div><div className="top-actions"><span className={'connection '+(online?'':'offline')}><i/>{online?'Connected':'Connecting'}</span><button className="sound-toggle" onClick={toggleSound} aria-label={soundEnabled?'Mute game sounds':'Enable game sounds'} title={soundEnabled?'Mute game sounds':'Enable game sounds'} aria-pressed={soundEnabled}>{soundEnabled?<Volume2 size={19}/>:<VolumeX size={19}/>}</button><button className="top-avatar" onClick={()=>guest?navigate('/profile'):setModal('guest')} aria-label="Open player profile"><Avatar name={guest?.avatar} size={36}/></button></div></header>
  <div className="content"><Routes>
- <Route path="/" element={<Dashboard ctx={ctx}/>}/><Route path="/join" element={<Join ctx={ctx}/>}/><Route path="/room/:code" element={<RoomPage ctx={ctx}/>}/><Route path="/leaderboard" element={<Leaderboard ctx={ctx}/>}/><Route path="/history" element={<HistoryPage ctx={ctx}/>}/><Route path="/profile" element={<Profile ctx={ctx}/>}/><Route path="/rules" element={<Rules/>}/><Route path="*" element={<Dashboard ctx={ctx}/>}/>
+ <Route path="/" element={<Dashboard ctx={ctx}/>}/><Route path="/join" element={<Join ctx={ctx}/>}/><Route path="/practice" element={<Practice ctx={ctx}/>}/><Route path="/room/:code" element={<RoomPage ctx={ctx}/>}/><Route path="/leaderboard" element={<Leaderboard ctx={ctx}/>}/><Route path="/history" element={<HistoryPage ctx={ctx}/>}/><Route path="/profile" element={<Profile ctx={ctx}/>}/><Route path="/rules" element={<Rules/>}/><Route path="*" element={<Dashboard ctx={ctx}/>}/>
  </Routes></div></main>
  {modal==='guest'&&<GuestModal close={()=>{setModal(null);pending.current=null}} login={login} busy={busy}/>}
  {toast&&<div className="toast" role="status">{toast}</div>}
@@ -79,7 +97,7 @@ function Dashboard({ctx:c}){
  return <>
  <div className="page-heading"><div><h1>Play lobby</h1><p>Your space for a classic game night.</p></div><span className="lobby-presence"><i/> {c.playerCount} players online</span></div>
  <section className="hero"><div className="hero-copy"><div className="hero-tag"><span/> CLASSIC LUDO</div><h2>Bring your friends<br/>to the board.</h2><p>Create a private room or join your friends for a real-time game of Ludo.</p>
- <div className="hero-actions"><button className="primary" onClick={create}><Plus size={19}/> Create game</button><button className="secondary-light" onClick={join}><DoorOpen size={18}/> Join game</button></div></div>
+ <div className="hero-actions"><button className="primary" onClick={create}><Plus size={19}/> Create game</button><button className="secondary-light" onClick={join}><DoorOpen size={18}/> Join game</button><button className="secondary-light" onClick={()=>c.navigate('/practice')}><Bot size={18}/> Play vs AI</button></div></div>
  <HeroModel/></section>
  {read('ludo-room')&&<div className="resume"><span>You have a saved room.</span><button onClick={()=>c.navigate('/room/'+read('ludo-room'))}>Resume game <ArrowRight size={16}/></button></div>}
  <div className="section-heading"><h2>Player overview</h2><span>Lifetime statistics</span></div>
@@ -92,6 +110,15 @@ function Dashboard({ctx:c}){
 }
 function TurnTimer({deadline}){const [now,setNow]=useState(Date.now());useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),250);return()=>clearInterval(t)},[]);return <small>Time remaining · {Math.max(0,Math.ceil((deadline-now)/1000))}s</small>}
 function Dice({value=1}){const dots={1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};return <span className="die">{Array.from({length:9},(_,i)=><i key={i} className={dots[value]?.includes(i)?'pip':''}/>)}</span>}
+function Practice({ctx:c}){
+ const [count,setCount]=useState(1);
+ return <div className="narrow"><div className="page-heading"><div><h1>Play vs AI</h1><p>Practice against the neural-network player.</p></div></div>
+ <section className="panel form-panel"><span className="stat-icon purple"><Bot size={24}/></span>
+ <h2 style={{marginTop:14}}>Choose opponents</h2><p>Practice matches do not affect the global leaderboard.</p>
+ <div className="practice-choices">{[1,2,3].map(n=><button key={n} className={count===n?'chosen':''} aria-pressed={count===n} onClick={()=>setCount(n)}>{n} AI {n===1?'opponent':'opponents'}</button>)}</div>
+ <button className="primary wide" onClick={()=>c.needGuest(()=>c.enterPractice(count))}>Start practice <ArrowRight size={18}/></button>
+ </section></div>;
+}
 function Join({ctx:c}){
  const [params]=useSearchParams(),[code,setCode]=useState((params.get('code')||'').toUpperCase()),[preview,setPreview]=useState(null),[loading,setLoading]=useState(false);
  async function inspect(e){e.preventDefault();setLoading(true);try{setPreview(await emit('room:inspect',{code}));}catch(e){c.notify(e.message);setPreview(null)}finally{setLoading(false)}}

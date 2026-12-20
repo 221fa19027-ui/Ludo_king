@@ -58,3 +58,10 @@ test('yard pawns are centered in their home squares',()=>{
  assert.deepEqual(position(2,0,-1),[10.5,10.5]);
  assert.deepEqual(position(2,3,-1),[12.5,12.5]);
 });
+
+test('captures increment the sound event counter only on a capture',()=>{
+ const game=newGame([{id:'a'},{id:'b'}]);
+ game.players[0].tokens[0]=1;game.players[1].tokens[0]=28;game.dice=1;
+ move(game,'a',0);assert.equal(game.captureCount,1);assert.equal(game.players[1].tokens[0],-1);
+ game.dice=1;move(game,'a',0);assert.equal(game.captureCount,1);
+});

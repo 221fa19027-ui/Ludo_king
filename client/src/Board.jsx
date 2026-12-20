@@ -32,19 +32,23 @@ function MovingPawn({seat,token,progress,x,y,scale,active,onToken,children}){
   }
   points.push([x,y]);
   const segments=points.length-1;
-  const duration=progress===-1?Math.min(900,segments*45):segments*180;
+  const stepDuration=progress===-1?Math.min(70,900/segments):260;
+  const duration=segments*stepDuration;
   let frame,start;
   function tick(now){
    start??=now;
-   const t=Math.min(1,(now-start)/duration),step=Math.min(segments-1,Math.floor(t*segments)),f=t===1?1:t*segments-step;
+   const t=Math.min(1,(now-start)/duration),step=Math.min(segments-1,Math.floor(t*segments));
+   const phase=t===1?1:Math.min(1,(t*segments-step)/0.82);
+   const f=phase*phase*(3-2*phase);
    const a=points[step],b=points[step+1];
-   setPoint([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]);
+   const hop=progress===-1?0:Math.sin(Math.PI*f)*4;
+   setPoint([a[0]+(b[0]-a[0])*f-hop,a[1]+(b[1]-a[1])*f]);
    if(t<1)frame=requestAnimationFrame(tick);
   }
   frame=requestAnimationFrame(tick);
   return ()=>cancelAnimationFrame(frame);
  },[seat,token,progress,x,y]);
- return <g className={'board-token '+(active?'selectable':'')} transform={'translate('+point[0]+' '+point[1]+') rotate(90) scale('+scale+')'}
+ return <g className={'board-token '+(active?'selectable':'')} style={{transition:'none'}} transform={'translate('+point[0]+' '+point[1]+') rotate(90) scale('+scale+')'}
   role={active?'button':undefined} tabIndex={active?0:undefined} aria-label={active?'Move token '+(token+1):undefined}
   onClick={active?()=>onToken(token):undefined} onKeyDown={active?e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onToken(token)}}:undefined}>
   {children}

@@ -55,9 +55,13 @@ export function autoMoveToken(game){
  return position>=0&&legal.every(i=>tokens[i]===position)?legal[0]:null;
 }
 export function roll(game,playerId){
+ return resolveRoll(game,playerId,randomInt(1,7));
+}
+// Shared by the offline training simulator. Live rolls always call roll().
+export function resolveRoll(game,playerId,value){
  if(game.status!=='playing'||game.players[game.turn].id!==playerId||game.dice!==null)throw Error('It is not time to roll.');
- game.dice=randomInt(1,7);game.revision++;
- const value=game.dice;
+ if(!Number.isInteger(value)||value<1||value>6)throw Error('Invalid dice value.');
+ game.dice=value;game.revision++;
  if(!legalMoves(game).length)nextTurn(game);
  else{
   const token=autoMoveToken(game);
@@ -77,6 +81,7 @@ export function move(game,playerId,token){
    if(t!==-1){other.tokens[t]=-1;capture=true;}
   }
  }}
+ if(capture)game.captureCount=(game.captureCount||0)+1;
  if(p.tokens.every(v=>v===56)){
   game.rankings??=[];game.rankings.push(playerId);game.winnerId??=playerId;
   const remaining=game.players.filter(x=>!x.forfeited&&!x.tokens.every(v=>v===56));

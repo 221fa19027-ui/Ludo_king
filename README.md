@@ -49,14 +49,18 @@ The engine tests cover board geometry, entering the board, exact finishes and il
 
 ## Deployment
 
-Build the client and start the server from the root.
+Deploy the GitHub repository to Render to run the React client, Express API and Socket.IO server together. GitHub Pages hosts static files only.
 
-```sh
-npm run build
-npm start
-```
+1. Push the project to your GitHub repository.
+2. In the [Render Dashboard](https://dashboard.render.com/), choose **New → Web Service** and connect the repository.
+3. Select the `main` branch and Node runtime.
+4. Set the build command to `npm install && npm run build` and the start command to `npm start`.
+5. Add `MONGODB_URI` under Environment Variables using your MongoDB connection string.
+6. Select **Deploy Web Service** and open the generated Render URL.
 
-The server serves the built client from `client/dist` and handles API and Socket.IO traffic on the same origin. The included `render.yaml` describes a single-instance web service. Configure `MONGODB_URI` in the hosting environment. Use a host that supports WebSocket upgrades and HTTPS. Public deployment remains blocked on completing authenticated guest sessions and access controls.
+Alternatively, create a Render Blueprint using the included `render.yaml`. Keep your local `.env` file out of GitHub.
+
+See the [Render Node deployment guide](https://render.com/docs/deploy-node-express-app). The current app is intended for development and is not ready for public production deployment.
 
 ## Design skills
 
@@ -67,3 +71,17 @@ Project-local copies of UI/UX Pro Max and Impeccable are in `.claude/skills/`. B
 See [API.md](API.md) for REST and real-time events.
 
 An automated multiplayer smoke test is available in `server/tests/multiplayer.mjs`. Run it only against a separately started server using a disposable database. Set `TEST_URL` to that server's origin and run `node server/tests/multiplayer.mjs` from the project root. It creates test guests and rooms, checks chat and reconnection, and exercises two- and four-player starts.
+
+## AI practice
+
+Choose **Play vs AI** on the dashboard for a local practice match against one to three server-controlled opponents. Practice results are excluded from competitive rankings. Normal multiplayer dice and rules remain unchanged.
+
+The bot uses a 60–6–4 sigmoid network and the trained weights from [Genetic ANN Ludo player](https://github.com/MathiasThor/Genetic_ANN_Ludo_player). Its feature encoding retains projections for the reference game's star jumps, while actual moves follow this app's classic rules. The reference repository does not specify a license; obtain permission before redistributing its weights.
+
+To train a new model locally, run:
+
+```sh
+npm run train:ai -- --generations 3 --population 8 --games 4
+```
+
+The trainer saves a uniquely named JSON model in `server/ai`. Set `LUDO_AI_MODEL` to its path before starting the server to use it. Training uses simulated games and does not change live dice rolls.

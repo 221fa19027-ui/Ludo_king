@@ -10,7 +10,8 @@
     "dev": "concurrently \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
-    "test": "node --test server/game/*.test.js"
+    "test": "node --test server/game/*.test.js",
+    "train:ai": "node server/ai/train.js"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

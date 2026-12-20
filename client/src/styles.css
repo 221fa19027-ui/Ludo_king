@@ -109,3 +109,9 @@ main{margin-left:240px;min-height:100vh}.topbar{height:73px;border-bottom:1px so
 .app:has(.game-layout) .page-heading .leave-game{background:#a82535;border-color:#ed7e89;color:#fff}.leave-game:hover{background:#871d2b}
 
 .slots{grid-template-columns:repeat(2,minmax(0,1fr));max-width:580px}.slot-color{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;text-transform:capitalize;color:#534762}.slot-color:before{content:"";width:9px;height:9px;border-radius:50%;background:var(--seat-color)}
+
+.practice-choices{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.practice-choices button{background:#fff;border:1px solid #d9d3e1;color:#443b55;border-radius:10px;padding:10px 13px;font-weight:700}.practice-choices button.chosen{background:#eee8ff;color:#5035c4;border-color:#8b73e9}
+
+.sound-toggle{display:inline-grid;place-items:center;width:36px;height:36px;border:1px solid #e3dff0;border-radius:10px;background:#fff;color:#5743ae;cursor:pointer}
+ .sound-toggle:hover{background:#f0ebff}
+.sound-toggle:focus-visible{outline:2px solid #7456db;outline-offset:2px}
