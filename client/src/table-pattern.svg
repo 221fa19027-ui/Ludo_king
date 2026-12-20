@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="250" height="250" viewBox="0 0 250 250">
+<defs><g id="board">
+<rect width="130" height="130" rx="2" fill="#5cace9"/>
+<path d="M0 0H52V52H0Z M78 0H130V52H78Z M0 78H52V130H0Z M78 78H130V130H78Z" fill="#a0d0f4"/>
+<path d="M8 8H44V44H8Z M86 8H122V44H86Z M8 86H44V122H8Z M86 86H122V122H86Z" fill="#3d8bd0"/>
+<g fill="#a0d0f4">
+<circle cx="18" cy="18" r="4"/><circle cx="34" cy="18" r="4"/><circle cx="18" cy="34" r="4"/><circle cx="34" cy="34" r="4"/>
+<circle cx="96" cy="18" r="4"/><circle cx="112" cy="18" r="4"/><circle cx="96" cy="34" r="4"/><circle cx="112" cy="34" r="4"/>
+<circle cx="18" cy="96" r="4"/><circle cx="34" cy="96" r="4"/><circle cx="18" cy="112" r="4"/><circle cx="34" cy="112" r="4"/>
+<circle cx="96" cy="96" r="4"/><circle cx="112" cy="96" r="4"/><circle cx="96" cy="112" r="4"/><circle cx="112" cy="112" r="4"/>
+</g><path d="M58 0V52M72 0V52M58 78V130M72 78V130M0 58H52M0 72H52M78 58H130M78 72H130" stroke="#3d8bd0" stroke-width="2"/>
+<path d="M52 52H78L65 65Z M52 78H78L65 65Z" fill="#3d8bd0"/>
+</g></defs><use href="#board" transform="translate(30 -18) rotate(35 65 65)"/><use href="#board" transform="translate(155 107) rotate(35 65 65)"/><use href="#board" transform="translate(-95 107) rotate(35 65 65)"/><use href="#board" transform="translate(155 -143) rotate(35 65 65)"/><use href="#board" transform="translate(-95 -143) rotate(35 65 65)"/>
+</svg>

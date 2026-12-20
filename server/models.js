@@ -1,0 +1,10 @@
+import mongoose from 'mongoose';
+const {Schema}=mongoose;
+const player=new Schema({guestId:{type:String,unique:true,index:true},username:String,avatar:String},{timestamps:true});
+const room=new Schema({code:{type:String,unique:true,index:true},hostId:String,players:[Schema.Types.Mixed],status:String,game:Schema.Types.Mixed,rematch:[String],expiresAt:Date},{timestamps:true});
+const history=new Schema({gameId:{type:String,unique:true,index:true},roomCode:String,players:[Schema.Types.Mixed],winnerId:String,rankings:[String],startedAt:Date,completedAt:Date,duration:Number,status:String});
+const chat=new Schema({roomCode:{type:String,index:true},senderId:String,username:String,avatar:String,message:String},{timestamps:true});
+export const Player=mongoose.model('Player',player);
+export const Room=mongoose.model('Room',room);
+export const History=mongoose.model('GameHistory',history);
+export const Chat=mongoose.model('ChatMessage',chat);
